@@ -139,12 +139,17 @@ export async function getIobrokerAccessToken(
   return data.access_token;
 }
 
+export interface IobrokerSocket {
+  connection: AdminConnection;
+  socketClient: SocketClient;
+}
+
 export function connectIobroker(
   host: string,
   port: number,
   token?: string,
   protocol: IobrokerProtocol = 'http',
-): Promise<AdminConnection> {
+): Promise<IobrokerSocket> {
   return openIobrokerConnection(host, port, token, protocol, 3, 15000);
 }
 
@@ -155,7 +160,7 @@ function openIobrokerConnection(
   protocol: IobrokerProtocol,
   connectMaxAttempt: number,
   timeoutMs: number,
-): Promise<AdminConnection> {
+): Promise<IobrokerSocket> {
   return new Promise((resolve, reject) => {
     prepareIobrokerNodeEnvironment(host, port, protocol);
     let socketClient: SocketClient | undefined;
@@ -166,10 +171,10 @@ function openIobrokerConnection(
       settled = true;
       if (timeout) clearTimeout(timeout);
       if (error) {
-        socketClient?.destroy();
+        closeSocketClient(socketClient);
         reject(error);
-      } else if (connection) {
-        resolve(connection);
+      } else if (connection && socketClient) {
+        resolve({ connection, socketClient });
       }
     };
     timeout = setTimeout(() => {
@@ -182,7 +187,7 @@ function openIobrokerConnection(
       token,
       doNotLoadAllObjects: true,
       doNotLoadACL: true,
-      onProgress: (progress) => console.log(`Progress: ${progress}`),
+      //onProgress: (progress) => console.log(`Progress: ${progress}`),
       onReady: async (_objects) => {
         finish(undefined, iobsocket);
       },
@@ -223,11 +228,27 @@ export function testConnectIobroker(
   port: number,
   token?: string,
   protocol: IobrokerProtocol = 'http',
-): Promise<AdminConnection> {
+): Promise<IobrokerSocket> {
   return openIobrokerConnection(host, port, token, protocol, 1, 7500);
+}
+
+/** Close the socket without scheduling a reconnect. */
+function closeSocketClient(socketClient?: SocketClient | null): void {
+  if (!socketClient) return;
+  try {
+    socketClient.close(true);
+  } catch {
+    // ignore
+  }
+  try {
+    socketClient.destroy();
+  } catch {
+    // ignore
+  }
 }
 export class IobrokerConnection {
   connection: AdminConnection | null = null;
+  private socketClient: SocketClient | null = null;
   connected: boolean = false;
   currentHost = '';
   currentHostname = '';
@@ -242,9 +263,16 @@ export class IobrokerConnection {
       username || password
         ? await getIobrokerAccessToken(host, port, username, password, protocol)
         : undefined;
-    this.connection = await connectIobroker(host, port, token, protocol);
-    await this.getHosts();
-    this.connected = true;
+    const socket = await connectIobroker(host, port, token, protocol);
+    this.connection = socket.connection;
+    this.socketClient = socket.socketClient;
+    try {
+      await this.getHosts();
+      this.connected = true;
+    } catch (error) {
+      this.destroy();
+      throw error;
+    }
   }
   public async test(
     host: string,
@@ -257,7 +285,9 @@ export class IobrokerConnection {
       username || password
         ? await getIobrokerAccessToken(host, port, username, password, protocol)
         : undefined;
-    this.connection = await testConnectIobroker(host, port, token, protocol);
+    const socket = await testConnectIobroker(host, port, token, protocol);
+    this.connection = socket.connection;
+    this.socketClient = socket.socketClient;
   }
 
   async getHosts(): Promise<any> {
@@ -417,16 +447,16 @@ export class IobrokerConnection {
     this.connection?.unregisterLogHandler(callback);
   }
   public async registerStateHandler(oid: string, callback: any): Promise<any> {
-    this.connection?.subscribeStateAsync(oid, callback);
+    await this.connection?.subscribeStateAsync(oid, callback);
   }
   public async unregisterStateHandler(oid: string): Promise<any> {
     this.connection?.unsubscribeState(oid);
   }
   public async registerObjectHandler(oid: string, callback: any): Promise<any> {
-    this.connection?.subscribeObject(oid, callback);
+    await this.connection?.subscribeObject(oid, callback);
   }
   public async unregisterObjectHandler(oid: string): Promise<any> {
-    this.connection?.unsubscribeObject(oid);
+    await this.connection?.unsubscribeObject(oid);
   }
   public async registerFileHandler(
     id: string,
@@ -484,7 +514,25 @@ export class IobrokerConnection {
     }
     return (language ? text[language] : undefined) || text.en || '';
   }
+  /**
+   * Releases the connection. Must be called after every execute()/loadOptions()/credentialTest()
+   * and when a trigger node is closed, otherwise every run leaves an open WebSocket on the
+   * ioBroker admin adapter (connections pile up until the adapter runs out of memory).
+   */
   public destroy(): void {
-    //this.connection?.destroy(); // does not exist
+    const connection = this.connection;
+    const socketClient = this.socketClient;
+    this.socketClient = null;
+    this.connection = null;
+    this.connected = false;
+    if (connection) {
+      try {
+        connection.destroy();
+        return;
+      } catch {
+        // Fall back to the transport if the connection did not finish cleanup.
+      }
+    }
+    closeSocketClient(socketClient);
   }
 }

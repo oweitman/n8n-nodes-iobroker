@@ -40,9 +40,9 @@ Connection setup deliberately uses `doNotLoadAllObjects` and `doNotLoadACL`. Aft
 `getHosts()` selects the first compact host whose `<host-id>.alive` state is true; log reads then
 use that host ID. Changes to connection setup can therefore affect every node and credential tests.
 
-The source currently has no usable disconnect method: `IobrokerConnection.destroy()` is a no-op
-because the backend connection exposes no corresponding method. Be especially careful about
-creating connections in credential tests, dynamic option loaders, and long-lived triggers.
+`IobrokerConnection.destroy()` closes the `AdminConnection`, which also cleans up the underlying
+`SocketClient`, subscriptions, and timers. Keep cleanup paired with credential tests, dynamic
+option loaders, node executions, and long-lived triggers.
 
 ## Node Contracts
 
@@ -92,10 +92,8 @@ instance. Exercise both successful and failed credentials when connection lifecy
 
 ## Dependency Caveat
 
-The development dependency `@iobroker/socket-client-backend` currently points to
-`file:../socket-client/backend`. A clean install requires that sibling checkout at the expected
-path, or an intentional change to the dependency source. Do not silently replace this local
-dependency or regenerate the lockfile with a different source.
+The development dependency `@iobroker/socket-client-backend` uses the published ioBroker package.
+Preserve its `close(true)` / `destroy()` lifecycle contract when updating it.
 
 ## Coding Conventions
 
@@ -111,7 +109,7 @@ dependency or regenerate the lockfile with a different source.
 ## Known Risk Areas
 
 - Authentication is not implemented in the credential or connection layer.
-- Failed or repeated connections can leak resources because cleanup support is incomplete.
+- Failed or repeated connections must release the underlying socket without reconnecting.
 - Socket error values should not be assumed to be strings before using string methods.
 - Log parsing is coupled to one textual/ANSI format; malformed lines are discarded.
 - Number conversion must reject `NaN`, and boolean conversion should not silently turn arbitrary

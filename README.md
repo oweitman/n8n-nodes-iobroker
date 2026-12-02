@@ -6,9 +6,8 @@ Community nodes for **n8n** to integrate **ioBroker** into your workflows:
 - reading (states, objects, files, logs, enums), and
 - writing (states/objects/logs).
 
-**Attention:**
-
-If you create wrong credentials the acual used iobroker connection code have some glitches and potential memory leaks due of missiong functions (see issues <https://github.com/ioBroker/socket-client/issues>). After you get the right configuration, restart n8n to get rid of this memory leaks.
+Connections opened for executions, option loading, and credential tests are closed after use.
+Trigger connections remain open while the workflow is active and close when it stops.
 
 [n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/reference/license/) workflow automation platform.
 
@@ -87,9 +86,30 @@ instance and uses it for the WebSocket connection. Both fields must be provided 
 
 ## Compatibility
 
-- **n8n:** v2.x (tested with 2.33.7)
+- **n8n:** v2.x (local development version: 2.49.9)
 - **ioBroker:** current stable releases
-- **Node.js:** 20.15 or newer
+- **Node.js:** 24 or newer (the local n8n version requires Node.js 24)
+
+For local development, select the Node.js version from `.node-version`, then run `npm install`,
+`npm run build`, and `npm start`. The start script uses the locally installed n8n version.
+
+If the ioBroker Admin HTTPS endpoint uses a certificate signed by a CA trusted in the Windows
+certificate store, use `npm run start:system-ca` for local testing. This also applies to the OAuth
+token request made with Node.js `fetch`. If the CA is not in the system store, provide its PEM
+certificate before starting n8n in PowerShell instead:
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = 'C:\path\to\iobroker-ca.pem'
+npm start
+```
+
+Restart n8n after changing the certificate setting; Node.js reads the extra CA file at process
+startup. The certificate must also match the hostname used in the ioBroker credential.
+
+For a local test against a self-signed endpoint, `npm run start:insecure-tls` disables Node.js TLS
+certificate validation for that n8n process. This applies to every HTTPS and WSS request made by
+that process, including the ioBroker token request and WebSocket. Stop this process after testing;
+`npm start` keeps normal certificate validation.
 
 > If your setup differs (reverse proxy, custom ports/adapters), ensure `host`/`port` are reachable by **`IobrokerConnection.connect(host, port)`**.
 
@@ -219,6 +239,12 @@ instance and uses it for the WebSocket connection. Both fields must be provided 
 ---
 
 ## Version history
+
+- **0.6.0**
+  - include PR #7 from bloop16/bloop-herbert-bot
+  - update packages
+  - fix error in trigger nodes (missing destroy)
+  - test with auth and noauth connection
 
 - **0.6.0**
   - Added authenticated ioBroker connections using OAuth access tokens

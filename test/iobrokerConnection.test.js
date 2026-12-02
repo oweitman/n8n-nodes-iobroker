@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { SocketClient } = require('@iobroker/socket-client-backend');
 
 const {
   IobrokerConnection,
@@ -131,4 +132,65 @@ test('connection timeouts explain when credentials may be required', () => {
     getConnectionTimeoutError('iobroker.local', 8081, 7500, true).message,
     /Check the username and password/,
   );
+});
+
+test('destroy closes the WebSocket without reconnecting after its close event', async () => {
+  class FakeWebSocket {
+    close() {
+      setImmediate(() => this.onclose?.({ code: 3001 }));
+    }
+  }
+
+  const socketClient = new SocketClient();
+  socketClient.connect('ws://localhost:8081', {
+    WebSocket: FakeWebSocket,
+    connectTimeout: 1000,
+    connectInterval: 10,
+  });
+  let reconnects = 0;
+  socketClient.connect = () => {
+    reconnects++;
+    return socketClient;
+  };
+
+  const iobroker = new IobrokerConnection();
+  iobroker.socketClient = socketClient;
+  iobroker.connection = {};
+  iobroker.connected = true;
+  iobroker.destroy();
+
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(reconnects, 0);
+  assert.equal(iobroker.connection, null);
+  assert.equal(iobroker.connected, false);
+});
+
+test('state registration waits for the underlying initial read', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const iobroker = new IobrokerConnection();
+  iobroker.connection = { subscribeStateAsync: () => promise };
+
+  let registered = false;
+  const registration = iobroker.registerStateHandler('test.0.state', () => {}).then(() => {
+    registered = true;
+  });
+  await Promise.resolve();
+  assert.equal(registered, false);
+
+  resolve();
+  await registration;
+  assert.equal(registered, true);
+});
+
+test('destroy uses the AdminConnection cleanup when available', () => {
+  const iobroker = new IobrokerConnection();
+  let destroyed = 0;
+  iobroker.connection = { destroy: () => destroyed++ };
+  iobroker.socketClient = { destroy: () => assert.fail('transport cleanup called twice') };
+
+  iobroker.destroy();
+
+  assert.equal(destroyed, 1);
+  assert.equal(iobroker.connection, null);
+  assert.equal(iobroker.socketClient, null);
 });

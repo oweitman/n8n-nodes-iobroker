@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-iobroker",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Community nodes for n8n  to integrate ioBroker into your workflows.",
   "keywords": [
     "n8n-community-node-package"
@@ -16,7 +16,7 @@
     "url": "git+https://github.com/oweitman/n8n-nodes-iobroker.git"
   },
   "engines": {
-    "node": ">=20.15"
+    "node": ">=24.0.0"
   },
   "main": "index.js",
   "scripts": {
@@ -28,7 +28,8 @@
     "lintfix": "eslint nodes credentials package.json --fix",
     "prepublishOnly": "npm run build && npm run lint -- --config eslint.config.prepublish.js",
     "test": "npm run build && node --test test/*.test.js",
-    "start": "npx n8n start"
+    "start": "n8n start",
+    "start:insecure-tls": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 n8n start"
   },
   "files": [
     "dist"
@@ -48,24 +49,26 @@
     "@iobroker/socket-client-backend"
   ],
   "devDependencies": {
-    "@iobroker/socket-client-backend": "file:../socket-client/backend",
-    "@types/ws": "^8.18.1",
-    "@typescript-eslint/parser": "^8.66.0",
+    "@iobroker/socket-client-backend": "5.7.0",
+    "@types/ws": "^8.18.2",
+    "@typescript-eslint/parser": "^8.74.0",
+    "cross-env": "10.1.0",
     "esbuild": "^0.28.2",
-    "eslint": "^10.8.1",
+    "eslint": "^10.16.0",
     "eslint-plugin-n8n-nodes-base": "^2.0.0",
     "gulp": "^5.0.0",
-    "n8n-workflow": "^2.16.0",
-    "prettier": "^3.9.6",
-    "rimraf": "^6.1.3",
+    "n8n": "2.49.9",
+    "n8n-workflow": "2.49.7",
+    "prettier": "^3.10.1",
+    "rimraf": "^6.1.4",
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
     "n8n-workflow": "*"
   },
   "dependencies": {
-    "@iobroker/types": "^7.2.2",
-    "ws": "^8.21.3"
+    "@iobroker/types": "^7.2.5",
+    "ws": "^8.23.1"
   },
   "bundleDependencies": [
     "@iobroker/socket-client-backend"
