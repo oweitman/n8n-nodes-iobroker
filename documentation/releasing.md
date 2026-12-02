@@ -37,8 +37,8 @@ repository field in `package.json` aligned with this GitHub repository.
    `package.json` and `package-lock.json`.
 2. Review and commit the source and version change. Create a tag with a `v`
    prefix on that commit, for example `git tag v0.8.0-beta.0`, and push both
-   the commit and tag. The action refuses to publish unless the selected commit
-   exactly matches the matching tag.
+   the commit and tag wit `git push origin v0.8.0-beta.0`. The action refuses to
+   publish unless the selected commit exactly matches the matching tag.
 3. In GitHub **Actions > Publish to npm > Run workflow**, select the release
    commit's branch and choose `stable` or `beta`. The job runs tests, lint,
    the n8n scanner, and `npm publish --provenance` with the corresponding tag.
