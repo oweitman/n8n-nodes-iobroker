@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["credentials/**/*", "nodes/**/*", "nodes/**/*.json", "package.json"],
+  "compilerOptions": {
+    "noEmit": true
+  }
+}

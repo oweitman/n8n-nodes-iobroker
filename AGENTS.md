@@ -13,6 +13,8 @@ names, and output shapes unless a task explicitly calls for a breaking change.
 - `package.json` defines the files published to n8n and the complete build pipeline.
 - `README.md` documents the user-facing behavior. Update it when operations, parameters,
   compatibility requirements, or output formats change.
+- `documentation/n8n-verification-plan.md` tracks verification work. Check off a step only after
+  its acceptance criteria have been verified, and record the evidence there.
 - Before editing, run `git status --short`. The working tree may contain user changes; preserve
   them and do not reformat unrelated files.
 
@@ -33,16 +35,16 @@ names, and output shapes unless a task explicitly calls for a breaking change.
 ## Runtime Architecture
 
 All three nodes load the `iobrokerApi` credential and create an `IobrokerConnection`. The wrapper
-constructs an `AdminConnection` from `@iobroker/socket-client-backend` and supplies a custom
-`SocketClient` transport using `ws`. HTTP-style connection URLs are converted to WebSocket URLs.
+uses `NativeIoBrokerSocket`, which speaks the ioBroker Admin protocol over Node.js 24 native
+`WebSocket` and obtains optional OAuth tokens with native `fetch`.
 
-Connection setup deliberately uses `doNotLoadAllObjects` and `doNotLoadACL`. After connecting,
-`getHosts()` selects the first compact host whose `<host-id>.alive` state is true; log reads then
-use that host ID. Changes to connection setup can therefore affect every node and credential tests.
+After connecting, `getHosts()` selects the first compact host whose `<host-id>.alive` state is true;
+log reads then use that host ID. Changes to connection setup can therefore affect every node.
+The native transport reconnects after an unexpected close, obtains a new OAuth token if needed,
+and replays state, object, file, and log subscriptions.
 
-`IobrokerConnection.destroy()` closes the `AdminConnection`, which also cleans up the underlying
-`SocketClient`, subscriptions, and timers. Keep cleanup paired with credential tests, dynamic
-option loaders, node executions, and long-lived triggers.
+`IobrokerConnection.destroy()` closes the native WebSocket and clears its handlers. Keep cleanup
+paired with credential tests, dynamic option loaders, node executions, and long-lived triggers.
 
 ## Node Contracts
 
@@ -67,7 +69,8 @@ option loaders, node executions, and long-lived triggers.
 ### Trigger
 
 - Registers handlers for log, state, or object activity and emits n8n items from callbacks.
-- The trigger also emits an initial value after registration.
+- The trigger also emits an initial value after registration when one exists. The initial read
+  runs once during setup; `manualTriggerFunction()` does not emit it a second time.
 - Keep subscription and close/unsubscription paths paired when changing trigger behavior.
 - Verify carefully whether object triggers use the object subscription API; do not assume the
   displayed operation and underlying subscription already match.
@@ -82,17 +85,17 @@ npm run lint
 npm run build
 ```
 
-`npm run build` removes `dist/`, compiles TypeScript, and copies icons.
-`@iobroker/socket-client-backend` is installed as a runtime dependency alongside `ws`.
+`npm run build` removes `dist/`, compiles TypeScript, and copies icons. There are no runtime dependencies.
 
 Run `npm test` for the automated tests. For behavior changes, also start n8n with
 `npm start`, load the example or a focused workflow, and test against a reachable ioBroker
 instance. Exercise both successful and failed credentials when connection lifecycle code changes.
+Run `npm run scan:verification` to check the local n8n verification rules.
 
 ## Dependency Caveat
 
-The runtime dependency `@iobroker/socket-client-backend` uses the published ioBroker package.
-Preserve its `close(true)` / `destroy()` lifecycle contract when updating it.
+`@iobroker/types` is used only at compile time. `ws` is a development dependency for the mock
+WebSocket server in tests; production uses Node.js native WebSocket.
 
 ## Coding Conventions
 

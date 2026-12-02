@@ -10,8 +10,9 @@ import {
   ICredentialTestFunctions,
   ICredentialsDecrypted,
   INodeCredentialTestResult,
+  NodeConnectionTypes,
+  NodeOperationError,
 } from 'n8n-workflow';
-import {} from '@iobroker/types';
 import {
   IobrokerConnection,
   type IobLogSubscriptionHandler,
@@ -26,14 +27,14 @@ export class IoBrokerTrigger implements INodeType {
     name: 'ioBrokerTrigger',
     subtitle: '={{$parameter["type"] + ($parameter["oid"] ? " - " + $parameter["oid"] : "")}}',
     group: ['trigger'],
-    icon: 'file:ioBroker.svg',
+    icon: { light: 'file:ioBroker.svg', dark: 'file:ioBroker.dark.svg' },
     version: 1,
-    description: 'ioBroker Input Trigger',
+    description: 'Start a workflow when an ioBroker state, object, or log changes',
     defaults: {
       name: 'ioBroker Input Trigger',
     },
     inputs: [],
-    outputs: ['main'],
+    outputs: [NodeConnectionTypes.Main],
     credentials: [
       {
         name: 'iobrokerApi',
@@ -41,7 +42,6 @@ export class IoBrokerTrigger implements INodeType {
         testedBy: 'iobrokerConnectionTest',
       },
     ],
-    usableAsTool: true,
     properties: [
       {
         displayName: 'Type',
@@ -54,14 +54,14 @@ export class IoBrokerTrigger implements INodeType {
           {
             name: 'State',
             value: 'state',
-            description: 'Trigger on the state change',
-            action: 'Trigger on the state change',
+            description: 'Start when the selected state changes',
+            action: 'Trigger on state change',
           },
           {
             name: 'Object',
             value: 'object',
-            description: 'Trigger on the object change',
-            action: 'Trigger on the object change',
+            description: 'Start when the selected object changes',
+            action: 'Trigger on object change',
           },
           /* 					{
 						name: 'File',
@@ -72,11 +72,11 @@ export class IoBrokerTrigger implements INodeType {
           {
             name: 'Logs',
             value: 'log',
-            description: 'Trigger on the new log entry',
-            action: 'Trigger on the new log entry',
+            description: 'Start when a new log entry arrives',
+            action: 'Trigger on new log entry',
           },
         ],
-        description: 'State, Object, File or Log',
+        description: 'Choose a state, object, or log event',
       },
       {
         displayName: 'Object ID',
@@ -84,8 +84,8 @@ export class IoBrokerTrigger implements INodeType {
         type: 'string',
         default: '',
         required: true,
-        placeholder: 'Write here the ioBroker object ID',
-        description: 'Like javascript.0.myObject',
+        placeholder: 'e.g. 0_userdata.0.myState',
+        description: 'ID of the ioBroker state or object to watch',
         displayOptions: {
           show: {
             type: ['state', 'object', 'file'],
@@ -156,9 +156,9 @@ export class IoBrokerTrigger implements INodeType {
         name: 'instance',
         type: 'options',
         default: '',
-        placeholder: 'You can filter logs by instance',
+        placeholder: 'e.g. javascript.0',
         description:
-          'Like javascript.0. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+          'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
         typeOptions: {
           loadOptionsMethod: 'getInstances',
         },
@@ -231,7 +231,12 @@ export class IoBrokerTrigger implements INodeType {
   async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
     let iobConnection: IobrokerConnection;
     const type = this.getNodeParameter('type') as 'state' | 'object' | 'file' | 'log';
+    const logLevel = type === 'log' ? (this.getNodeParameter('level') as string) : '';
+    const logInstance = type === 'log' ? (this.getNodeParameter('instance') as string) : '';
     const logHandler: IobLogSubscriptionHandler = (message?: ioBroker.LogMessage): void => {
+      if (!message) return;
+      if (logLevel && message.severity !== logLevel) return;
+      if (logInstance && message.from !== logInstance) return;
       this.emit([[{ json: message as unknown as IDataObject }]]);
     };
     const stateHandler: IobStateSubscriptionHandler = (
@@ -295,7 +300,7 @@ export class IoBrokerTrigger implements INodeType {
       }
     } catch (error) {
       iobConnection.destroy();
-      throw error;
+      throw new NodeOperationError(this.getNode(), error as Error);
     } /* else if (type === 'file') {
 			const oid = this.getNodeParameter('oid') as string;
 			const fileName = this.getNodeParameter('fileName') as string;
@@ -312,6 +317,7 @@ export class IoBrokerTrigger implements INodeType {
         const level = this.getNodeParameter('level') as ioBroker.LogLevel;
 
         const logs = await iobConnection.getLogs(level, instance, 1);
+        if (!logs.length) return;
         const logObj = {
           severity: logs[0].level,
           ts: new Date(logs[0].timestamp).getTime(),
@@ -323,10 +329,12 @@ export class IoBrokerTrigger implements INodeType {
       } else if (type === 'state') {
         const oid = this.getNodeParameter('oid') as string;
         const state = await iobConnection.getState(oid);
+        if (state == null) return;
         this.emit([this.helpers.returnJsonArray(state)]);
       } else if (type === 'object') {
         const oid = this.getNodeParameter('oid') as string;
         const object = await iobConnection.getObject(oid);
+        if (object == null) return;
         this.emit([this.helpers.returnJsonArray(object)]);
       } /* else if (type === 'file') {
 
@@ -352,8 +360,14 @@ export class IoBrokerTrigger implements INodeType {
       }
     }
 
-    async function manualTriggerFunction() {
+    try {
       await executeTrigger();
+    } catch (error) {
+      await closeFunction();
+      throw new NodeOperationError(this.getNode(), error as Error);
+    }
+    async function manualTriggerFunction() {
+      // The initial value was emitted during trigger setup.
     }
     return {
       closeFunction,

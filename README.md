@@ -7,7 +7,8 @@ Community nodes for **n8n** to integrate **ioBroker** into your workflows:
 - writing (states/objects/logs).
 
 Connections opened for executions, option loading, and credential tests are closed after use.
-Trigger connections remain open while the workflow is active and close when it stops.
+Trigger connections remain open while the workflow is active, reconnect after a dropped socket,
+and close when the workflow stops.
 
 [n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/reference/license/) workflow automation platform.
 
@@ -40,29 +41,40 @@ This package provides three nodes:
 ### 1) **ioBroker Trigger** (`ioBrokerTrigger`)
 
 Reacts to ioBroker events and starts your workflow.
+State and object triggers emit the current value when the workflow starts, if one exists. The
+log trigger emits the latest entry if it matches its filters. Later matching events start further
+executions.
 
 - **Type = `state`**: trigger on state changes (by OID)
 - **Type = `object`**: trigger on object changes
 - **Type = `log`**: trigger on new log entries (optionally filtered by level/instance)
-- _(Type `file` is currently disabled)_
+- File events are not supported.
 
 ### 2) **ioBroker Read** (`ioBrokerRead`)
 
 Reads data from ioBroker.
 
-- **Type = `state`**: read state (`getState`)
-- **Type = `object`**: read object (`getObject`)
-- **Type = `file`**: read file(s) of an object (`readFile`)
-- **Type = `log`**: fetch log messages (`getLogs`)
-- **Type = `rooms` / `functions` / `devices`**: read enums in a chosen language; optionally include icons
+New nodes use **Resource** (`Data` or `Structure`) and **Operation**. Existing version 1
+workflows keep their **Type** parameter and continue to run without migration.
+
+- **Operation = `state`**: read a state, returned under its requested ID
+- **Operation = `object`**: read an object, returned under its requested ID
+- **Operation = `file`**: read a file from an ioBroker namespace; text is returned as `content`, and binary data as `binary.file`
+- **Operation = `log`**: return `{ "logs": [...] }`, optionally filtered by level and instance
+- **Operation = `rooms` / `functions`**: return `{ "enums": [...] }` in a chosen language; optionally include icons or omit empty enums
+- **Operation = `devices`**: return `{ "devices": [[...]] }` from the device object view
 
 ### 3) **ioBroker Output** (`ioBrokerOutput`)
 
 Writes data to ioBroker.
 
-- **Type = `state`**: set state (with type validation for number/boolean/string/other)
-- **Type = `object`**: set object (expects JSON payload)
-- **Type = `log`**: write message to ioBroker logs
+New nodes use **Operation**. Existing version 1 workflows keep their **Type** parameter.
+
+- **Operation = `state`**: set a state (with validation for number, boolean, and string values)
+- **Operation = `object`**: set an object (expects a JSON object)
+- **Operation = `log`**: write a message at the selected log level
+
+Output passes the input items through after writing. File writes are not supported.
 
 ---
 
@@ -75,20 +87,23 @@ Writes data to ioBroker.
   Admin instance
 
 Use **Test connection** in the n8n credential editor to verify the settings. On success you’ll see
-**“Connection successful!”** The test stops after 7.5 seconds; regular node connections stop after
-15 seconds instead of waiting indefinitely. A timeout without configured credentials points out
-that the ioBroker Admin instance may require a username and password.
+**“Connection successful!”** A connection attempt times out after about eight seconds.
 
 When username and password are configured, the node requests an OAuth access token from the Admin
 instance and uses it for the WebSocket connection. Both fields must be provided together.
+Use the protocol and port configured on your Admin instance; an HTTPS port can differ from its
+HTTP port.
 
 ---
 
 ## Compatibility
 
-- **n8n:** v2.x (local development version: 2.49.9)
-- **ioBroker:** current stable releases
-- **Node.js:** 24 or newer (the local n8n version requires Node.js 24)
+- **n8n:** developed with 2.49.9; other versions still need testing
+- **ioBroker:** Admin WebSocket API; validate against your Admin version
+- **Node.js:** 24 or newer
+
+The nodes use Node.js native WebSocket and fetch to reach ioBroker Admin. The installed package
+has no runtime dependencies.
 
 For local development, select the Node.js version from `.node-version`, then run `npm install`,
 `npm run build`, and `npm start`. The start script uses the locally installed n8n version.
@@ -111,7 +126,8 @@ certificate validation for that n8n process. This applies to every HTTPS and WSS
 that process, including the ioBroker token request and WebSocket. Stop this process after testing;
 `npm start` keeps normal certificate validation.
 
-> If your setup differs (reverse proxy, custom ports/adapters), ensure `host`/`port` are reachable by **`IobrokerConnection.connect(host, port)`**.
+If your setup uses a reverse proxy or custom port, use the externally reachable Admin host and port
+in the credential.
 
 ---
 
@@ -144,12 +160,12 @@ that process, including the ioBroker token request and WebSocket. Stop this proc
 ### B) Read and filter logs
 
 1. **ioBroker Read**
-   - Type: `log`
+   - Resource: `Data`; Operation: `Logs`
    - Number of Logs: `50`
    - Log Level: `warn`
    - Instance: `javascript.0`
 
-2. **IF** node: check `{{$json.logs[0].level}} === "warn"`
+2. **IF** node: check `{{$json.logs[0].level}} === "info"`
 
 **Example output (`log`):**
 
@@ -162,7 +178,7 @@ that process, including the ioBroker token request and WebSocket. Stop this proc
       "level": "info",
       "instance": "admin.0",
       "process": "157",
-      "message": "Connected system.user.admin from ::ffff:192.168.123.123"
+      "message": "Connected system.user.admin from ::ffff:192.168.1.232"
     }
   ]
 }
@@ -172,7 +188,7 @@ that process, including the ioBroker token request and WebSocket. Stop this proc
 
 **ioBroker Read:**
 
-- Type: `rooms` (or `functions` / `devices`)
+- Resource: `Structure`; Operation: `Rooms` (or `Functions` / `Devices`)
 - Language: `de`
 - With Icons: `true` (rooms/functions only)
 - Ignore Empty Items: `true` (rooms/functions only)
@@ -224,7 +240,7 @@ that process, including the ioBroker token request and WebSocket. Stop this proc
 
 **ioBroker Output:**
 
-- Type: `state`
+- Operation: `State`
 - OID: `javascript.0.myStateNumber`
 - Value: `{"val": 12.5, "ack": false}`
   _(or plain `12.5` — auto-converted if the object has `common.type === "number"`)_
@@ -239,6 +255,10 @@ that process, including the ioBroker token request and WebSocket. Stop this proc
 ---
 
 ## Version history
+
+- **0.8.0-beta.0**
+
+  - Prepare nodes for the verification process and testing
 
 - **0.7.0**
   - include PR #7 from bloop16/bloop-herbert-bot

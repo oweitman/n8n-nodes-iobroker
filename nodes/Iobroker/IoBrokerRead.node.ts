@@ -12,24 +12,26 @@ import type {
   INodeCredentialTestResult,
   ICredentialsDecrypted,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError } from 'n8n-workflow';
-import {} from '@iobroker/types';
+import { NodeApiError, NodeOperationError, NodeConnectionTypes } from 'n8n-workflow';
 import { IobrokerConnection } from './iobrokerConnection';
+import { addVersionedOperationProperties } from './versionedOperations';
 
 export class IoBrokerRead implements INodeType {
   description: INodeTypeDescription = {
     displayName: 'ioBroker Read',
     name: 'ioBrokerRead',
-    subtitle: '={{$parameter["type"] + ($parameter["oid"] ? " - " + $parameter["oid"] : "")}}',
+    subtitle:
+      '={{($parameter["operation"] || $parameter["type"]) + ($parameter["oid"] ? " - " + $parameter["oid"] : "")}}',
     group: ['output'],
-    icon: 'file:ioBroker.svg',
-    version: 1,
-    description: 'ioBroker Read',
+    icon: { light: 'file:ioBroker.svg', dark: 'file:ioBroker.dark.svg' },
+    version: [1, 2],
+    defaultVersion: 2,
+    description: 'Read ioBroker states, objects, files, logs, and structure',
     defaults: {
       name: 'ioBroker Read',
     },
-    inputs: ['main'],
-    outputs: ['main'],
+    inputs: [NodeConnectionTypes.Main],
+    outputs: [NodeConnectionTypes.Main],
     credentials: [
       {
         name: 'iobrokerApi',
@@ -46,6 +48,7 @@ export class IoBrokerRead implements INodeType {
         type: 'options',
         default: 'state',
         required: true,
+        displayOptions: { show: { '@version': [1] } },
         options: [
           {
             name: 'Devices',
@@ -93,13 +96,54 @@ export class IoBrokerRead implements INodeType {
         description: 'State, Object, File, Logs, Rooms, Functions or Devices',
       },
       {
+        displayName: 'Resource',
+        name: 'resource',
+        type: 'options',
+        noDataExpression: true,
+        default: 'data',
+        displayOptions: { show: { '@version': [2] } },
+        options: [
+          { name: 'Data', value: 'data' },
+          { name: 'Structure', value: 'structure' },
+        ],
+      },
+      {
+        displayName: 'Operation',
+        noDataExpression: true,
+        name: 'operation',
+        type: 'options',
+        default: 'state',
+        required: true,
+        displayOptions: { show: { '@version': [2], resource: ['data'] } },
+        options: [
+          { name: 'File', value: 'file', description: 'Read file', action: 'Read file' },
+          { name: 'Logs', value: 'log', description: 'Read logs', action: 'Read logs' },
+          { name: 'Object', value: 'object', description: 'Read object', action: 'Read object' },
+          { name: 'State', value: 'state', description: 'Read state', action: 'Read state' },
+        ],
+      },
+      {
+        displayName: 'Operation',
+        noDataExpression: true,
+        name: 'operation',
+        type: 'options',
+        default: 'devices',
+        required: true,
+        displayOptions: { show: { '@version': [2], resource: ['structure'] } },
+        options: [
+          { name: 'Devices', value: 'devices', description: 'Read devices', action: 'Read devices' },
+          { name: 'Functions', value: 'functions', description: 'Read functions', action: 'Read functions' },
+          { name: 'Rooms', value: 'rooms', description: 'Read rooms', action: 'Read rooms' },
+        ],
+      },
+      {
         displayName: 'Object ID',
         name: 'oid',
         type: 'string',
         default: '',
         required: true,
-        placeholder: 'Write here the ioBroker object ID',
-        description: 'Like javascript.0.myObject',
+        placeholder: 'e.g. 0_userdata.0.myState',
+        description: 'ID of the ioBroker state, object, or file namespace to read',
         displayOptions: {
           show: {
             type: ['state', 'object', 'file'],
@@ -113,7 +157,7 @@ export class IoBrokerRead implements INodeType {
         default: '*',
         required: true,
         placeholder: 'File name or pattern',
-        description: 'Like main/vis-views.JSON',
+        description: 'Path of the file in the selected ioBroker namespace',
         displayOptions: {
           show: {
             type: ['file'],
@@ -169,9 +213,9 @@ export class IoBrokerRead implements INodeType {
         name: 'instance',
         type: 'options',
         default: '',
-        placeholder: 'You can filter logs by instance',
+        placeholder: 'e.g. javascript.0',
         description:
-          'Like javascript.0. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+          'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
         typeOptions: {
           loadOptionsMethod: 'getInstances',
         },
@@ -193,44 +237,44 @@ export class IoBrokerRead implements INodeType {
         },
         options: [
           {
-            name: 'Deutsch',
-            value: 'de',
+            name: 'Chinese',
+            value: 'zh-cn',
           },
           {
             name: 'English',
             value: 'en',
           },
           {
-            name: 'Español',
-            value: 'es',
-          },
-          {
-            name: 'Français',
+            name: 'French',
             value: 'fr',
           },
           {
-            name: 'Italiano',
+            name: 'German',
+            value: 'de',
+          },
+          {
+            name: 'Italian',
             value: 'it',
           },
           {
-            name: 'Polski',
+            name: 'Polish',
             value: 'pl',
           },
           {
-            name: 'Português',
+            name: 'Portuguese',
             value: 'pt',
           },
           {
-            name: 'Русский',
+            name: 'Russian',
             value: 'ru',
           },
           {
-            name: 'Українська',
-            value: 'uk',
+            name: 'Spanish',
+            value: 'es',
           },
           {
-            name: '中文',
-            value: 'zh-cn',
+            name: 'Ukrainian',
+            value: 'uk',
           },
         ],
       },
@@ -260,6 +304,10 @@ export class IoBrokerRead implements INodeType {
       },
     ],
   };
+
+  constructor() {
+    addVersionedOperationProperties(this.description);
+  }
   retryOnFail = false;
 
   methods = {
@@ -330,7 +378,6 @@ export class IoBrokerRead implements INodeType {
         credentials.protocol as 'http' | 'https',
       );
     } catch (error) {
-      console.error(`Error: ${error}`);
       const connectionError = error instanceof Error ? error.message : String(error);
       throw new NodeApiError(this.getNode(), error as JsonObject, {
         message: `ioBroker connection failed: ${connectionError}`,
@@ -357,7 +404,7 @@ async function processItems(
 
   for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
     try {
-      type = ctx.getNodeParameter('type', itemIndex, '') as
+      type = ctx.getNodeParameter(ctx.getNode().typeVersion >= 2 ? 'operation' : 'type', itemIndex, '') as
         'state' | 'object' | 'file' | 'log' | 'rooms' | 'functions' | 'devices';
       if (type === 'object') {
         const oid = ctx.getNodeParameter('oid', itemIndex, '') as string;
@@ -454,7 +501,7 @@ async function processItems(
           // If the error thrown already contains the context property,
           // only append the itemIndex
           error.context.itemIndex = itemIndex;
-          throw error;
+          throw new NodeOperationError(ctx.getNode(), error as Error, { itemIndex });
         }
         throw new NodeOperationError(ctx.getNode(), error, {
           itemIndex,

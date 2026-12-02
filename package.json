@@ -25,9 +25,11 @@
     "format": "prettier nodes credentials --write",
     "lint": "eslint nodes credentials package.json",
     "lintfix": "eslint nodes credentials package.json --fix",
+    "scan:verification": "npx --yes @n8n/scan-community-package@1.5.0 .",
     "prepublishOnly": "npm run build && npm run lint -- --config eslint.config.prepublish.js",
     "test": "npm run build && node --test test/*.test.js",
     "start": "n8n start",
+    "start:system-ca": "cross-env NODE_OPTIONS=--use-system-ca n8n start",
     "start:insecure-tls": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 n8n start"
   },
   "files": [
@@ -45,7 +47,7 @@
     ]
   },
   "devDependencies": {
-    "@types/ws": "^8.18.2",
+    "@iobroker/types": "^7.2.5",
     "@typescript-eslint/parser": "^8.74.0",
     "cross-env": "10.1.0",
     "eslint": "^10.16.0",
@@ -55,14 +57,11 @@
     "n8n-workflow": "2.49.7",
     "prettier": "^3.10.1",
     "rimraf": "^6.1.4",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "ws": "^8.23.1"
   },
   "peerDependencies": {
     "n8n-workflow": "*"
   },
-  "dependencies": {
-    "@iobroker/socket-client-backend": "5.7.0",
-    "@iobroker/types": "^7.2.5",
-    "ws": "^8.23.1"
-  }
+  "dependencies": {}
 }

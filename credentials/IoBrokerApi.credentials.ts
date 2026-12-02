@@ -2,10 +2,11 @@ import type { ICredentialType, INodeProperties } from 'n8n-workflow';
 
 export class IoBrokerApi implements ICredentialType {
 	name = 'iobrokerApi';
+	icon = 'file:ioBroker.svg' as const;
 
-	displayName = 'Iobroker Credentials API';
+	displayName = 'ioBroker Admin API';
 
-	documentationUrl = 'https://iobroker';
+	documentationUrl = 'https://www.iobroker.net/';
 
 	properties: INodeProperties[] = [
 		{
@@ -18,6 +19,7 @@ export class IoBrokerApi implements ICredentialType {
 				{ name: 'HTTPS', value: 'https' },
 			],
 			default: 'http',
+			description: 'Protocol used by the ioBroker Admin instance',
 		},
 		{
 			displayName: 'Host',
@@ -26,6 +28,7 @@ export class IoBrokerApi implements ICredentialType {
 			type: 'string',
 			default: '',
 			placeholder: 'localhost',
+			description: 'Hostname or IP address of the ioBroker Admin instance',
 		},
 		{
 			displayName: 'Port',
@@ -33,6 +36,7 @@ export class IoBrokerApi implements ICredentialType {
 			required: true,
 			type: 'number',
 			default: 8081,
+			description: 'Port of the ioBroker Admin instance',
 		},
 		{
 			displayName: 'Username',

@@ -1,5 +1,4 @@
-import WebSocket from 'ws';
-import { AdminConnection, SocketClient } from '@iobroker/socket-client-backend';
+import { NativeIoBrokerSocket } from './nativeIoBrokerSocket';
 
 export type EnumItem = {
   id: string;
@@ -56,40 +55,6 @@ export type IobFileSubscription = {
 
 type IobrokerProtocol = 'http' | 'https';
 
-export function prepareIobrokerNodeEnvironment(
-  host: string,
-  port: number,
-  protocol: IobrokerProtocol,
-): void {
-  const runtime = globalThis as unknown as { location?: Partial<Location> };
-  runtime.location ||= {};
-  Object.assign(runtime.location, {
-    href: `${protocol}://${host}:${port}/`,
-    protocol: `${protocol}:`,
-    host: `${host}:${port}`,
-    hostname: host,
-    port: String(port),
-    pathname: '/',
-    search: '',
-    hash: '',
-    reload: runtime.location.reload || (() => undefined),
-  });
-}
-
-export function getFatalSocketError(error: unknown): Error | undefined {
-  const message = error instanceof Error ? error.message : String(error ?? '');
-  const normalizedMessage = message.toLowerCase();
-  if (
-    normalizedMessage.includes('connection error. too many attempts') ||
-    normalizedMessage.includes('authenticate timeout') ||
-    normalizedMessage.includes('user not authorized') ||
-    normalizedMessage.includes('invalid token')
-  ) {
-    return new Error(message || 'ioBroker connection failed.');
-  }
-  return undefined;
-}
-
 export function getConnectionTimeoutError(
   host: string,
   port: number,
@@ -104,151 +69,8 @@ export function getConnectionTimeoutError(
   );
 }
 
-export async function getIobrokerAccessToken(
-  host: string,
-  port: number,
-  username: string,
-  password: string,
-  protocol: IobrokerProtocol = 'http',
-  fetchImpl: typeof fetch = fetch,
-): Promise<string> {
-  if (!username || !password) {
-    throw new Error('Both username and password are required for ioBroker authentication.');
-  }
-
-  const body = new URLSearchParams({
-    grant_type: 'password',
-    username,
-    password,
-    stayloggedin: 'false',
-    client_id: 'ioBroker',
-  });
-  const response = await fetchImpl(`${protocol}://${host}:${port}/oauth/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
-  const data = (await response.json().catch(() => undefined)) as
-    { access_token?: string; error?: string; error_description?: string } | undefined;
-
-  if (!response.ok || !data?.access_token) {
-    const reason = data?.error_description || data?.error || `HTTP ${response.status}`;
-    throw new Error(`ioBroker authentication failed: ${reason}`);
-  }
-
-  return data.access_token;
-}
-
-export interface IobrokerSocket {
-  connection: AdminConnection;
-  socketClient: SocketClient;
-}
-
-export function connectIobroker(
-  host: string,
-  port: number,
-  token?: string,
-  protocol: IobrokerProtocol = 'http',
-): Promise<IobrokerSocket> {
-  return openIobrokerConnection(host, port, token, protocol, 3, 15000);
-}
-
-function openIobrokerConnection(
-  host: string,
-  port: number,
-  token: string | undefined,
-  protocol: IobrokerProtocol,
-  connectMaxAttempt: number,
-  timeoutMs: number,
-): Promise<IobrokerSocket> {
-  return new Promise((resolve, reject) => {
-    prepareIobrokerNodeEnvironment(host, port, protocol);
-    let socketClient: SocketClient | undefined;
-    let settled = false;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const finish = (error?: Error, connection?: AdminConnection): void => {
-      if (settled) return;
-      settled = true;
-      if (timeout) clearTimeout(timeout);
-      if (error) {
-        closeSocketClient(socketClient);
-        reject(error);
-      } else if (connection && socketClient) {
-        resolve({ connection, socketClient });
-      }
-    };
-    timeout = setTimeout(() => {
-      finish(getConnectionTimeoutError(host, port, timeoutMs, Boolean(token)));
-    }, timeoutMs);
-    const iobsocket = new AdminConnection({
-      host: host,
-      port: port,
-      protocol,
-      token,
-      doNotLoadAllObjects: true,
-      doNotLoadACL: true,
-      //onProgress: (progress) => console.log(`Progress: ${progress}`),
-      onReady: async (_objects) => {
-        finish(undefined, iobsocket);
-      },
-      //onLog: (message) => console.log(`Log: ${message.message}`),
-      onError: (error) => {
-        console.error(`Error: ${error}`);
-        const fatalError = getFatalSocketError(error);
-        if (fatalError) finish(fatalError);
-      },
-      connect: (url: string, options: { token?: string }): any => {
-        socketClient = new SocketClient(); //socket.io
-        socketClient.on('reconnect', (error: any) => {
-          console.error(`SocketClient error: ${error}`);
-        });
-        socketClient.on('error', (error: any) => {
-          const fatalError = getFatalSocketError(error);
-          if (fatalError) finish(fatalError);
-        });
-        socketClient.connect(url.replace(/^http/, 'ws'), {
-          name: 'n8nClient',
-          pongTimeout: 10000,
-          pingInterval: 5000,
-          connectTimeout: 5000,
-          authTimeout: 5000,
-          connectInterval: 1000,
-          connectMaxAttempt,
-          token: options?.token,
-          WebSocket,
-        });
-        return socketClient;
-      },
-    });
-  });
-}
-
-export function testConnectIobroker(
-  host: string,
-  port: number,
-  token?: string,
-  protocol: IobrokerProtocol = 'http',
-): Promise<IobrokerSocket> {
-  return openIobrokerConnection(host, port, token, protocol, 1, 7500);
-}
-
-/** Close the socket without scheduling a reconnect. */
-function closeSocketClient(socketClient?: SocketClient | null): void {
-  if (!socketClient) return;
-  try {
-    socketClient.close(true);
-  } catch {
-    // ignore
-  }
-  try {
-    socketClient.destroy();
-  } catch {
-    // ignore
-  }
-}
 export class IobrokerConnection {
-  connection: AdminConnection | null = null;
-  private socketClient: SocketClient | null = null;
+  connection: NativeIoBrokerSocket | null = null;
   connected: boolean = false;
   currentHost = '';
   currentHostname = '';
@@ -259,19 +81,16 @@ export class IobrokerConnection {
     password = '',
     protocol: IobrokerProtocol = 'http',
   ): Promise<void> {
-    const token =
-      username || password
-        ? await getIobrokerAccessToken(host, port, username, password, protocol)
-        : undefined;
-    const socket = await connectIobroker(host, port, token, protocol);
-    this.connection = socket.connection;
-    this.socketClient = socket.socketClient;
+    const socket = new NativeIoBrokerSocket();
+    await socket.connect(host, port, protocol, username, password);
+    this.connection = socket;
+    let ready = false;
     try {
       await this.getHosts();
       this.connected = true;
-    } catch (error) {
-      this.destroy();
-      throw error;
+      ready = true;
+    } finally {
+      if (!ready) this.destroy();
     }
   }
   public async test(
@@ -281,13 +100,9 @@ export class IobrokerConnection {
     password = '',
     protocol: IobrokerProtocol = 'http',
   ): Promise<void> {
-    const token =
-      username || password
-        ? await getIobrokerAccessToken(host, port, username, password, protocol)
-        : undefined;
-    const socket = await testConnectIobroker(host, port, token, protocol);
-    this.connection = socket.connection;
-    this.socketClient = socket.socketClient;
+    const socket = new NativeIoBrokerSocket();
+    await socket.connect(host, port, protocol, username, password);
+    this.connection = socket;
   }
 
   async getHosts(): Promise<any> {
@@ -441,19 +256,19 @@ export class IobrokerConnection {
     return result;
   }
   public async registerLogHandler(callback: any): Promise<any> {
-    this.connection?.registerLogHandler(callback);
+    await this.connection?.registerLogHandler(callback);
   }
   public async unregisterLogHandler(callback: any): Promise<any> {
-    this.connection?.unregisterLogHandler(callback);
+    await this.connection?.unregisterLogHandler(callback);
   }
   public async registerStateHandler(oid: string, callback: any): Promise<any> {
-    await this.connection?.subscribeStateAsync(oid, callback);
+    await this.connection?.subscribeState(oid, (state) => callback(oid, state));
   }
   public async unregisterStateHandler(oid: string): Promise<any> {
     this.connection?.unsubscribeState(oid);
   }
   public async registerObjectHandler(oid: string, callback: any): Promise<any> {
-    await this.connection?.subscribeObject(oid, callback);
+    this.connection?.subscribeObject(oid, (object) => callback(oid, object));
   }
   public async unregisterObjectHandler(oid: string): Promise<any> {
     await this.connection?.unsubscribeObject(oid);
@@ -521,18 +336,8 @@ export class IobrokerConnection {
    */
   public destroy(): void {
     const connection = this.connection;
-    const socketClient = this.socketClient;
-    this.socketClient = null;
     this.connection = null;
     this.connected = false;
-    if (connection) {
-      try {
-        connection.destroy();
-        return;
-      } catch {
-        // Fall back to the transport if the connection did not finish cleanup.
-      }
-    }
-    closeSocketClient(socketClient);
+    connection?.close();
   }
 }

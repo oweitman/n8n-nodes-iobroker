@@ -5,6 +5,7 @@ import {
   type INodeType,
   type INodeTypeDescription,
   NodeApiError,
+  NodeConnectionTypes,
   ICredentialTestFunctions,
   INodeCredentialTestResult,
   ICredentialsDecrypted,
@@ -13,23 +14,25 @@ import {
   INodePropertyOptions,
   type JsonObject,
 } from 'n8n-workflow';
-import {} from '@iobroker/types';
 import { IobrokerConnection } from './iobrokerConnection';
+import { addVersionedOperationProperties } from './versionedOperations';
 
 export class IoBrokerOutput implements INodeType {
   description: INodeTypeDescription = {
     displayName: 'ioBroker Output',
     name: 'ioBrokerOutput',
-    subtitle: '={{$parameter["type"] + ($parameter["oid"] ? " - " + $parameter["oid"] : "")}}',
+    subtitle:
+      '={{($parameter["operation"] || $parameter["type"]) + ($parameter["oid"] ? " - " + $parameter["oid"] : "")}}',
     group: ['output'],
-    icon: 'file:ioBroker.svg',
-    version: 1,
-    description: 'ioBroker Output',
+    icon: { light: 'file:ioBroker.svg', dark: 'file:ioBroker.dark.svg' },
+    version: [1, 2],
+    defaultVersion: 2,
+    description: 'Write ioBroker states, objects, and log messages',
     defaults: {
       name: 'ioBroker Output',
     },
-    inputs: ['main'],
-    outputs: ['main'],
+    inputs: [NodeConnectionTypes.Main],
+    outputs: [NodeConnectionTypes.Main],
     credentials: [
       {
         name: 'iobrokerApi',
@@ -46,6 +49,7 @@ export class IoBrokerOutput implements INodeType {
         type: 'options',
         default: 'state',
         required: true,
+        displayOptions: { show: { '@version': [1] } },
         options: [
           {
             name: 'State',
@@ -60,19 +64,27 @@ export class IoBrokerOutput implements INodeType {
             action: 'Write to object',
           },
           {
-            name: 'File',
-            value: 'file',
-            description: 'Write to file',
-            action: 'Write to file',
-          },
-          {
             name: 'Logs',
             value: 'log',
             description: 'Write to logs',
             action: 'Write to logs',
           },
         ],
-        description: 'State, Object, File or Log',
+        description: 'Write a state, object, or log message',
+      },
+      {
+        displayName: 'Operation',
+        noDataExpression: true,
+        name: 'operation',
+        type: 'options',
+        default: 'state',
+        required: true,
+        displayOptions: { show: { '@version': [2] } },
+        options: [
+          { name: 'State', value: 'state', description: 'Write to state', action: 'Write to state' },
+          { name: 'Object', value: 'object', description: 'Write to object', action: 'Write to object' },
+          { name: 'Logs', value: 'log', description: 'Write to logs', action: 'Write to logs' },
+        ],
       },
       {
         displayName: 'Object ID',
@@ -80,8 +92,8 @@ export class IoBrokerOutput implements INodeType {
         type: 'string',
         default: '',
         required: true,
-        placeholder: 'Write here the ioBroker object ID',
-        description: 'Like javascript.0.myObject',
+        placeholder: 'e.g. 0_userdata.0.myState',
+        description: 'ID of the ioBroker state or object to write',
         displayOptions: {
           show: {
             type: ['state', 'object', 'file'],
@@ -141,6 +153,10 @@ export class IoBrokerOutput implements INodeType {
       },
     ],
   };
+
+  constructor() {
+    addVersionedOperationProperties(this.description);
+  }
   retryOnFail = false;
 
   methods = {
@@ -211,7 +227,6 @@ export class IoBrokerOutput implements INodeType {
         credentials.protocol as 'http' | 'https',
       );
     } catch (error) {
-      console.error(`Error: ${error}`);
       const connectionError = error instanceof Error ? error.message : String(error);
       throw new NodeApiError(this.getNode(), error as JsonObject, {
         message: `ioBroker connection failed: ${connectionError}`,
@@ -232,8 +247,8 @@ async function processItems(
 ): Promise<INodeExecutionData[][]> {
   const items = ctx.getInputData();
 
-  let type: 'state' | 'object' | undefined;
-  let val = '';
+  let type: 'state' | 'object' | 'file' | 'log' | undefined;
+  let val: any = '';
   let oid = '';
 
   // Iterates over all input items and add the key "myString" with the
@@ -241,7 +256,7 @@ async function processItems(
   // (This could be a different value for each item in case it contains an expression)
   for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
     try {
-      type = ctx.getNodeParameter('type', itemIndex, '') as 'state' | 'object';
+      type = ctx.getNodeParameter(ctx.getNode().typeVersion >= 2 ? 'operation' : 'type', itemIndex, '') as 'state' | 'object' | 'file' | 'log';
       oid = ctx.getNodeParameter('oid', itemIndex, '') as string;
       val = ctx.getNodeParameter('val', itemIndex, '') as string;
 
@@ -273,12 +288,16 @@ async function processItems(
           if (typeof val === 'string' && val.startsWith('{') && val.endsWith('}')) {
             // If the value is a JSON object, parse it
             const parsedState = JSON.parse(val);
-            if (typeof parsedState.val !== 'number') {
+            if (typeof parsedState.val !== 'number' || !Number.isFinite(parsedState.val)) {
               throw new NodeOperationError(ctx.getNode(), `Value for OID ${oid} must be a number.`);
             }
             await iobConnection.setState(oid, parsedState);
           } else {
-            await iobConnection.setState(oid, { val: parseFloat(val), ack: false });
+            const numberValue = typeof val === 'number' ? val : Number(val);
+            if (!Number.isFinite(numberValue)) {
+              throw new NodeOperationError(ctx.getNode(), `Value for OID ${oid} must be a finite number.`);
+            }
+            await iobConnection.setState(oid, { val: numberValue, ack: false });
           }
         } else if (obj.common?.type === 'boolean') {
           if (typeof val === 'string' && val.startsWith('{') && val.endsWith('}')) {
@@ -292,7 +311,11 @@ async function processItems(
             }
             await iobConnection.setState(oid, parsedState);
           } else {
-            await iobConnection.setState(oid, { val: val.toLowerCase() === 'true', ack: false });
+            const normalizedValue = typeof val === 'string' ? val.toLowerCase() : val;
+            if (normalizedValue !== true && normalizedValue !== false && normalizedValue !== 'true' && normalizedValue !== 'false') {
+              throw new NodeOperationError(ctx.getNode(), `Value for OID ${oid} must be true or false.`);
+            }
+            await iobConnection.setState(oid, { val: normalizedValue === true || normalizedValue === 'true', ack: false });
           }
         } else if (obj.common?.type === 'string') {
           if (typeof val === 'string' && val.startsWith('{') && val.endsWith('}')) {
@@ -316,13 +339,17 @@ async function processItems(
           }
         }
       } else if (type === 'file') {
-        // later
+        throw new NodeOperationError(
+          ctx.getNode(),
+          'Writing ioBroker files is not supported. Use State, Object, or Logs instead.',
+        );
       } else if (type === 'log') {
         // For log type, we assume val is a string message
         if (typeof val !== 'string') {
           throw new NodeOperationError(ctx.getNode(), `Value for log must be a string.`);
         }
-        iobConnection.log(val, 'info');
+        const level = ctx.getNodeParameter('level', itemIndex, 'info') as ioBroker.LogLevel;
+        await iobConnection.log(val, level);
       }
     } catch (error) {
       // This node should never fail, but we want to showcase how
@@ -335,7 +362,7 @@ async function processItems(
           // If the error thrown already contains the context property,
           // only append the itemIndex
           error.context.itemIndex = itemIndex;
-          throw error;
+          throw new NodeOperationError(ctx.getNode(), error as Error, { itemIndex });
         }
         throw new NodeOperationError(ctx.getNode(), error, {
           itemIndex,

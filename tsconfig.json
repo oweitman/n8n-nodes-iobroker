@@ -15,11 +15,11 @@
     "preserveConstEnums": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
-    "incremental": true,
     "declaration": true,
     "sourceMap": true,
     "skipLibCheck": true,
+    "types": ["node", "@iobroker/types"],
     "outDir": "./dist/"
   },
-  "include": ["credentials/**/*", "nodes/**/*", "nodes/**/*.json", "package.json"]
+  "include": ["credentials/**/*", "nodes/**/*", "nodes/**/*.json"]
 }

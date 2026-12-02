@@ -1,0 +1,100 @@
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Release channel for the version in package.json'
+        required: true
+        type: choice
+        options:
+          - stable
+          - beta
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release commit and tags
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check version, channel, and release tag
+        id: release
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          package_name="$(node -p "require('./package.json').name")"
+          lock_version="$(node -p "require('./package-lock.json').version")"
+          lock_root_version="$(node -p "require('./package-lock.json').packages[''].version")"
+          if [[ "$package_name" != 'n8n-nodes-iobroker' || "$version" != "$lock_version" || "$version" != "$lock_root_version" ]]; then
+            echo 'Package name or lockfile version does not match package.json.' >&2
+            exit 1
+          fi
+          case "$CHANNEL" in
+            stable)
+              [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+                echo 'Stable releases require a version such as 0.8.0.' >&2
+                exit 1
+              }
+              npm_tag=latest
+              ;;
+            beta)
+              [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.(0|[1-9][0-9]*)$ ]] || {
+                echo 'Beta releases require a version such as 0.8.0-beta.0.' >&2
+                exit 1
+              }
+              npm_tag=next
+              ;;
+            *)
+              echo 'Unknown release channel.' >&2
+              exit 1
+              ;;
+          esac
+          release_tag="v${version}"
+          tag_commit="$(git rev-list -n 1 "refs/tags/${release_tag}" 2>/dev/null || true)"
+          if [[ -z "$tag_commit" || "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "Tag ${release_tag} must point to the selected commit ${GITHUB_SHA}." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "npm_tag=$npm_tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing ${package_name}@${version} with npm tag ${npm_tag} from ${release_tag}."
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Use npm with Trusted Publishing support
+        run: npm install --global 'npm@^11.5.1'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test, lint, and scan
+        run: |
+          npm test
+          npm run lint
+          npm run lint -- --config eslint.config.prepublish.js
+          npm run scan:verification
+
+      - name: Publish with provenance
+        env:
+          NPM_TAG: ${{ steps.release.outputs.npm_tag }}
+        run: npm publish --provenance --tag "$NPM_TAG"
