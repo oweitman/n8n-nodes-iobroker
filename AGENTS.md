@@ -74,7 +74,7 @@ option loaders, node executions, and long-lived triggers.
 
 ## Build and Validation
 
-Use Node.js 20.15 or newer.
+Use Node.js 24 or newer.
 
 ```powershell
 npm run format
@@ -82,17 +82,16 @@ npm run lint
 npm run build
 ```
 
-`npm run build` removes `dist/`, compiles TypeScript, copies icons, and bundles the socket-related
-JavaScript with esbuild. `n8n-workflow`, `@iobroker/types`, and `ws` remain external to the bundle;
-`@iobroker/socket-client-backend` is bundled for publication.
+`npm run build` removes `dist/`, compiles TypeScript, and copies icons.
+`@iobroker/socket-client-backend` is installed as a runtime dependency alongside `ws`.
 
-There is currently no automated test script. For behavior changes, also start n8n with
+Run `npm test` for the automated tests. For behavior changes, also start n8n with
 `npm start`, load the example or a focused workflow, and test against a reachable ioBroker
 instance. Exercise both successful and failed credentials when connection lifecycle code changes.
 
 ## Dependency Caveat
 
-The development dependency `@iobroker/socket-client-backend` uses the published ioBroker package.
+The runtime dependency `@iobroker/socket-client-backend` uses the published ioBroker package.
 Preserve its `close(true)` / `destroy()` lifecycle contract when updating it.
 
 ## Coding Conventions

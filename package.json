@@ -20,8 +20,7 @@
   },
   "main": "index.js",
   "scripts": {
-    "build": "rimraf dist && tsc && gulp build:icons && npm run bundle:socket",
-    "bundle:socket": "esbuild ./dist/nodes/Iobroker/IoBrokerRead.node.js ./dist/nodes/Iobroker/IoBrokerOutput.node.js ./dist/nodes/Iobroker/IoBrokerTrigger.node.js ./dist/nodes/Iobroker/iobrokerConnection.js --bundle --platform=node --format=cjs --sourcemap --outbase=dist --outdir=dist --external:n8n-workflow --external:@iobroker/types --external:ws --allow-overwrite",
+    "build": "rimraf dist && tsc && gulp build:icons",
     "dev": "tsc --watch",
     "format": "prettier nodes credentials --write",
     "lint": "eslint nodes credentials package.json",
@@ -45,15 +44,10 @@
       "dist/nodes/Iobroker/IoBrokerTrigger.node.js"
     ]
   },
-  "bundledDependencies": [
-    "@iobroker/socket-client-backend"
-  ],
   "devDependencies": {
-    "@iobroker/socket-client-backend": "5.7.0",
     "@types/ws": "^8.18.2",
     "@typescript-eslint/parser": "^8.74.0",
     "cross-env": "10.1.0",
-    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "eslint-plugin-n8n-nodes-base": "^2.0.0",
     "gulp": "^5.0.0",
@@ -67,10 +61,8 @@
     "n8n-workflow": "*"
   },
   "dependencies": {
+    "@iobroker/socket-client-backend": "5.7.0",
     "@iobroker/types": "^7.2.5",
     "ws": "^8.23.1"
-  },
-  "bundleDependencies": [
-    "@iobroker/socket-client-backend"
-  ]
+  }
 }

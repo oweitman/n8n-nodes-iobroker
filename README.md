@@ -245,6 +245,7 @@ that process, including the ioBroker token request and WebSocket. Stop this proc
   - update packages
   - fix error in trigger nodes (missing destroy)
   - test with auth and noauth connection
+  - adjust build process
 
 - **0.6.0**
   - Added authenticated ioBroker connections using OAuth access tokens
