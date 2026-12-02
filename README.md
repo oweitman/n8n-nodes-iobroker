@@ -240,7 +240,7 @@ that process, including the ioBroker token request and WebSocket. Stop this proc
 
 ## Version history
 
-- **0.6.0**
+- **0.7.0**
   - include PR #7 from bloop16/bloop-herbert-bot
   - update packages
   - fix error in trigger nodes (missing destroy)
