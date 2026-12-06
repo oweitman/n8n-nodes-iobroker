@@ -98,7 +98,8 @@ HTTP port.
 
 ## Compatibility
 
-- **n8n:** developed with 2.49.9; other versions still need testing
+- **n8n:** developed and tested with 2.49.9; the nodes were also tested in a self-hosted 3.4.2
+  instance
 - **ioBroker:** Admin WebSocket API; validate against your Admin version
 - **Node.js:** 24 or newer
 
