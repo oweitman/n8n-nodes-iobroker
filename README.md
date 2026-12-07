@@ -257,6 +257,10 @@ in the credential.
 
 ## Version history
 
+- **1.0.0**
+
+  - Version that was submitted to n8n
+
 - **0.8.0**
 
   - Release for final verification process
