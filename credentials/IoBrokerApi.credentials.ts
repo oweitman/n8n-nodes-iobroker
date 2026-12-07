@@ -1,4 +1,5 @@
-import type { ICredentialType, INodeProperties } from 'n8n-workflow';
+import type { ICredentialTestFunction, ICredentialType, INodeProperties } from 'n8n-workflow';
+import { IobrokerConnection } from '../nodes/Iobroker/iobrokerConnection';
 
 export class IoBrokerApi implements ICredentialType {
 	name = 'iobrokerApi';
@@ -54,4 +55,24 @@ export class IoBrokerApi implements ICredentialType {
 			description: 'Optional ioBroker password when Admin authentication is enabled',
 		},
 	];
+
+	test: ICredentialTestFunction = async (credential) => {
+		const credentials = credential.data ?? {};
+		const connection = new IobrokerConnection();
+		try {
+			await connection.test(
+				credentials.host as string,
+				credentials.port as number,
+				credentials.username as string,
+				credentials.password as string,
+				credentials.protocol as 'http' | 'https',
+			);
+			return { status: 'OK', message: 'Connection successful!' };
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			return { status: 'Error', message: `Connection error: ${message}` };
+		} finally {
+			connection.destroy();
+		}
+	};
 }

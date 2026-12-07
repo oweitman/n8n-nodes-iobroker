@@ -88,13 +88,18 @@ workflow. Record the tested versions and any limitations.
 - [x] Retest the beta nodes under n8n 3.4.2 after the stale community-node dependency issue.
       The user confirmed tests under n8n v2 and v3 on 2026-12-07; exact test cases were not
       independently recorded for v3.
-- [ ] After beta validation, publish a stable version through the same workflow under npm tag
-      `latest` before submitting the package for n8n verification. `latest` still points to `0.7.0`.
+- [x] After beta validation, publish a stable version through the same workflow under npm tag
+      `latest` with provenance. npm `latest` now points to `1.0.0`.
 
 **Exit condition:** A stable npm release has a verifiable GitHub Actions provenance statement.
 
 ## 6. Submit and follow up
 
+- [x] Add a `test` function to the credential class after n8n reported a missing credential
+      test. The local mock test confirms successful authentication, rejected credentials, and
+      socket cleanup; build, lint, and the local scanner pass.
+- [ ] Publish a new version containing the credential test through GitHub Actions with provenance.
+- [ ] Rerun n8n verification for the new version and confirm the credential-test finding is gone.
 - [ ] Submit the new package version through the n8n Creator Portal.
 - [ ] Track n8n's review feedback and update this plan as requirements are resolved.
 
@@ -135,6 +140,12 @@ version fields were `0.8.0-beta.0`. Tag `v0.8.0` points to commit `939abbc`, whi
 contained the beta version; the release must be tagged after the correction commit. The
 local lockfile was synchronized, the workflow diagnostics were improved, and
 `documentation/releasing.md` now gives exact PowerShell steps and a correction procedure.
+
+**Credential-test finding (2026-12-07):** npm `latest` is `1.0.0`, with provenance and
+`gitHead` matching remote tag `v1.0.0` at `18e41d5`. n8n then reported that the credential
+class lacks a test. Added a credential-level WebSocket test with cleanup; the mock exercises
+valid and invalid authentication. `npm test` passed 11/11, both lint configurations passed,
+and the local n8n scanner passed. A new npm version and n8n verification rerun are pending.
 
 ## References
 

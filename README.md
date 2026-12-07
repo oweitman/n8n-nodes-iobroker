@@ -89,6 +89,8 @@ Output passes the input items through after writing. File writes are not support
 Use **Test connection** in the n8n credential editor to verify the settings. On success you’ll see
 **“Connection successful!”** A connection attempt times out after about eight seconds.
 
+The test opens an ioBroker Admin WebSocket connection, checks authentication, and closes it.
+
 When username and password are configured, the node requests an OAuth access token from the Admin
 instance and uses it for the WebSocket connection. Both fields must be provided together.
 Use the protocol and port configured on your Admin instance; an HTTPS port can differ from its
@@ -256,6 +258,10 @@ in the credential.
 ---
 
 ## Version history
+
+- **1.1.0**
+
+  - Fix error from verification process.
 
 - **1.0.0**
 
