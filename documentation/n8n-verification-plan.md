@@ -129,6 +129,13 @@ and the final `n8n-workflow` version were not independently recorded.
 `next: 0.8.0-beta.0`. The local `main` branch and `origin/main` have diverged and must be
 reconciled before preparing the stable version.
 
+**Stable release attempt (2026-12-07):** GitHub Actions run 47719911756 stopped in the
+metadata check before tests or publishing. `package.json` was `0.8.0`, but both lockfile
+version fields were `0.8.0-beta.0`. Tag `v0.8.0` points to commit `939abbc`, which still
+contained the beta version; the release must be tagged after the correction commit. The
+local lockfile was synchronized, the workflow diagnostics were improved, and
+`documentation/releasing.md` now gives exact PowerShell steps and a correction procedure.
+
 ## References
 
 - [n8n verification guidelines](https://docs.n8n.io/connect/create-nodes/build-your-node/reference/verification-guidelines)

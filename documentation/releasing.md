@@ -1,17 +1,16 @@
 # Publishing to npm
 
 The manual [Publish to npm](../.github/workflows/publish.yml) GitHub Action publishes
-`n8n-nodes-iobroker` with a provenance statement. It offers two channels:
+`n8n-nodes-iobroker` with npm provenance. Choose one channel when starting the action:
 
-| Channel  | Version example | npm dist-tag | Default `npm install n8n-nodes-iobroker` |
-| -------- | --------------- | ------------ | ---------------------------------------- |
-| `stable` | `0.8.0`         | `latest`     | Moves to the new release                 |
-| `beta`   | `0.8.0-beta.0`  | `next`       | Stays on the current stable release      |
+| Channel | Version format | npm tag | Effect on default installation |
+| --- | --- | --- | --- |
+| `stable` | `MAJOR.MINOR.PATCH` | `latest` | Installs the new version |
+| `beta` | `MAJOR.MINOR.PATCH-beta.N` | `next` | Keeps the current `latest` version |
 
-Users can opt into a beta with an exact version such as
-`npm install n8n-nodes-iobroker@0.8.0-beta.0`, or with the moving
-`npm install n8n-nodes-iobroker@next` tag. Use the exact version in n8n's
-community node installer when testing a specific beta.
+To install a specific beta, enter `n8n-nodes-iobroker@RELEASE_VERSION` in n8n's community
+node installer, replacing `RELEASE_VERSION` with the complete beta version. The moving
+`n8n-nodes-iobroker@next` tag is another explicit opt-in.
 
 ## One-time npm setup
 
@@ -24,29 +23,115 @@ In the settings for the existing npm package `n8n-nodes-iobroker`, open
 - Environment: leave empty
 - Allowed action: enable direct `npm publish`
 
-The workflow uses GitHub's OIDC token; no `NPM_TOKEN` secret is required. The
-workflow must be present on GitHub before its first manual run. Keep the
-repository field in `package.json` aligned with this GitHub repository.
+The workflow uses GitHub's OIDC token; no `NPM_TOKEN` secret is required.
 
-## Release steps
+## New release: PowerShell commands
 
-1. Choose a **new** version greater than the published `0.7.0`. For example,
-   run `npm version 0.8.0-beta.0 --no-git-tag-version` for a beta or
-   `npm version 0.8.0 --no-git-tag-version` for stable. For subsequent betas,
-   increase the beta number (`0.8.0-beta.1`, and so on). This updates both
-   `package.json` and `package-lock.json`.
-2. Review and commit the source and version change. Create a tag with a `v`
-   prefix on that commit, for example `git tag v0.8.0-beta.0`, and push both
-   the commit and tag wit `git push origin v0.8.0-beta.0`. The action refuses to
-   publish unless the selected commit exactly matches the matching tag.
-3. In GitHub **Actions > Publish to npm > Run workflow**, select the release
-   commit's branch and choose `stable` or `beta`. The job runs tests, lint,
-   the n8n scanner, and `npm publish --provenance` with the corresponding tag.
-4. Check the published version and npm tags with
-   `npm view n8n-nodes-iobroker dist-tags --json`. For a beta, confirm that
-   `latest` still points to the previous stable release and `next` points to
-   the beta. Inspect the new npm package page for the provenance statement and
-   verify that its repository and commit match the release tag.
+Run these commands from the repository root. Replace the single placeholder below with the
+**complete new version**. Choose a stable version for the `stable` channel or a version ending
+in `-beta.N` for the `beta` channel. The version must not already exist on npm or as a Git tag.
 
-The action does not start on tag pushes; selecting a channel and running it is
-always an explicit step. npm does not permit republishing the same version.
+```powershell
+$releaseVersion = 'RELEASE_VERSION'
+```
+
+1. Commit any pending source or documentation changes first. Start the release from a clean,
+   up-to-date `main` branch. `git status --short` must have no output after the pull. If the
+   pull cannot fast-forward, resolve that branch divergence before continuing.
+
+   ```powershell
+   git switch main
+   git fetch origin
+   git pull --ff-only origin main
+   git status --short
+   ```
+
+2. Check that the release tag does not already exist locally or on GitHub. Both commands must
+   produce no output. If a tag exists, stop and use the correction procedure below.
+
+   ```powershell
+   git tag --list "v$releaseVersion"
+   git ls-remote --tags origin "refs/tags/v$releaseVersion"
+   ```
+
+3. Set the version in **both** `package.json` and `package-lock.json`. The
+   `--allow-same-version` flag also repairs the lockfile if `package.json` already has the
+   selected version. Verify all three version fields before committing.
+
+   ```powershell
+   npm version $releaseVersion --no-git-tag-version --allow-same-version
+   node -e "const p=require('./package.json'),l=require('./package-lock.json');if(p.version!==l.version||p.version!==l.packages[''].version)throw new Error('Version mismatch');console.log(p.version)"
+   git diff -- package.json package-lock.json
+   ```
+
+4. Run the release checks. Fix failures before continuing.
+
+   ```powershell
+   npm test
+   npm run lint
+   npm run scan:verification
+   git diff --check
+   ```
+
+5. Commit the version change, then create the tag **on that commit**. Check that the tag and
+   `HEAD` resolve to the same commit before pushing. If other reviewed files belong in the
+   release, stage them explicitly before the commit.
+
+   ```powershell
+   git add package.json package-lock.json
+   git commit -m "Release v$releaseVersion"
+   git tag "v$releaseVersion"
+   $releaseCommit = (git rev-parse HEAD).Trim()
+   $tagCommit = (git rev-list -n 1 "v$releaseVersion").Trim()
+   if ($releaseCommit -ne $tagCommit) { throw 'Release tag points to another commit' }
+   git status --short
+   git push origin main
+   git push origin "v$releaseVersion"
+   ```
+
+6. On GitHub, open **Actions > Publish to npm > Run workflow**. Select branch **main** and
+   choose the channel matching the version format. The workflow checks the package and lockfile
+   versions, requires tag `v$releaseVersion` to point to the selected commit, then runs tests,
+   lint, the n8n scanner, and `npm publish --provenance`.
+
+7. Check the result. For `stable`, `latest` must point to the new version; for `beta`, `next`
+   must point to it and `latest` must stay on the previous stable release. The published
+   `gitHead` must equal `$releaseCommit`, and npm must show a provenance attestation.
+
+   ```powershell
+   npm view n8n-nodes-iobroker dist-tags --json
+   npm view "n8n-nodes-iobroker@$releaseVersion" version gitHead dist.attestations --json
+   ```
+
+The workflow starts only when you select **Run workflow**. Pushing a tag does not publish.
+Published npm versions cannot be reused.
+
+## Correct a failed release before publishing
+
+The failed run linked on 2026-12-07 stopped before `npm publish`: `package.json` contained the
+stable version, while both version fields in `package-lock.json` still contained the beta
+version. The matching tag had also been created before the version commit, so it points to an
+older commit. The lockfile in this checkout has already been synchronized.
+
+To retry **the same unpublished version**, set `$releaseVersion` to that version and run the
+checks in steps 3 and 4 above. Commit the corrected lockfile and any reviewed release
+documentation, then push `main`. Only after that, replace the incorrect tag on GitHub and
+verify the new tag target:
+
+```powershell
+$releaseVersion = 'RELEASE_VERSION'
+git add package.json package-lock.json .github/workflows/publish.yml documentation/releasing.md documentation/n8n-verification-plan.md
+git commit -m "Correct release v$releaseVersion"
+git push origin main
+git tag -d "v$releaseVersion"
+git push origin --delete "v$releaseVersion"
+git tag "v$releaseVersion"
+$releaseCommit = (git rev-parse HEAD).Trim()
+$tagCommit = (git rev-list -n 1 "v$releaseVersion").Trim()
+if ($releaseCommit -ne $tagCommit) { throw 'Release tag points to another commit' }
+git push origin "v$releaseVersion"
+```
+
+Then rerun the GitHub workflow on **main** with the matching channel. Do not replace a tag for
+a version already published to npm. If the tag cannot be changed, choose a new version and
+follow the new-release procedure instead.
