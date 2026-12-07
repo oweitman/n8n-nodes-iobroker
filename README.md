@@ -257,6 +257,10 @@ in the credential.
 
 ## Version history
 
+- **0.8.0**
+
+  - Release for final verification process
+
 - **0.8.0-beta.0**
 
   - Prepare nodes for the verification process and testing
