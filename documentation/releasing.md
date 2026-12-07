@@ -3,10 +3,10 @@
 The manual [Publish to npm](../.github/workflows/publish.yml) GitHub Action publishes
 `n8n-nodes-iobroker` with npm provenance. Choose one channel when starting the action:
 
-| Channel | Version format | npm tag | Effect on default installation |
-| --- | --- | --- | --- |
-| `stable` | `MAJOR.MINOR.PATCH` | `latest` | Installs the new version |
-| `beta` | `MAJOR.MINOR.PATCH-beta.N` | `next` | Keeps the current `latest` version |
+| Channel  | Version format             | npm tag  | Effect on default installation     |
+| -------- | -------------------------- | -------- | ---------------------------------- |
+| `stable` | `MAJOR.MINOR.PATCH`        | `latest` | Installs the new version           |
+| `beta`   | `MAJOR.MINOR.PATCH-beta.N` | `next`   | Keeps the current `latest` version |
 
 To install a specific beta, enter `n8n-nodes-iobroker@RELEASE_VERSION` in n8n's community
 node installer, replacing `RELEASE_VERSION` with the complete beta version. The moving
