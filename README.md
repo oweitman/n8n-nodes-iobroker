@@ -32,6 +32,11 @@ Follow the official guide for community nodes:
 
 Then, in n8n go to **Settings → Community Nodes** and add this package.
 
+For N8N v3, you must enable the following environment variables in your Docker Compose file:
+
+- N8N_COMMUNITY_PACKAGES_ENABLED=true
+- N8N_UNVERIFIED_PACKAGES_ENABLED=true
+
 ---
 
 ## Supported nodes & operations
